@@ -1,0 +1,69 @@
+name: "GFNFT-COSYVOICE"
+
+data:
+  path: "data/lm_input_tensor/"
+  train_size: 0.95
+  limit_prompts: 1000
+
+model:
+  name: "cosyvoice"
+  model_dir: "pretrained_models/CosyVoice2-0.5B"
+  lora_config:
+    _target_: peft.LoraConfig   # target PEFT class
+    target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "up_proj", "down_proj"]  # attention and MLP projection layers
+    r: 64                       # rank of the low-rank matrices
+    lora_alpha: 16              # scaling factor
+    lora_dropout: 0.1           # dropout probability in LoRA layers
+    bias: "none"                # do not fine-tune bias terms
+    fan_in_fan_out: True        # required for correct layer initialization
+
+training:
+  goat_method: "GOAT-stable"   # "GOAT" or "GOAT-stable"
+  subtb_lambda: 1.0
+  pf_temp_high: 2.0
+  pf_temp_low: 0.5
+  pf_temp_prob: 0.666
+  use_buffer_prob: 0.25
+  n_samples: 10
+  lr: 0.00001
+  accumulate_grad_batches: 2
+  epochs: 15
+  use_4bit: False
+
+eval:
+  n_probes: 10    # number of probe samples for evaluation
+  diversity_metric: "sequence_embedding"
+
+reward:
+  temp_start: 1.0     # initial reward temperature
+  temp_end: 0.825     # final reward temperature
+  temp_horizon: 750   # linear annealing steps from temp_start to temp_end
+  vocab_alpha: -50
+  sentence_validator: null
+  buffer_size: 50     # replay buffer size per prompt (number of sentences)
+
+callbacks:
+  - _target_: pytorch_lightning.callbacks.ModelCheckpoint
+    monitor: "val/logP(s) (avg)"
+    mode: "max"
+    save_last: True
+    dirpath: ${save_dir}/checkpoints/${now:%Y-%m-%d}_${now:%H-%M-%S}
+    filename: "epoch={epoch:03d}"
+    auto_insert_metric_name: True
+  - _target_: other_callbacks.PeriodicLoRACheckpoint
+    save_interval: 1
+    dirpath: ${save_dir}/checkpoints/periodic/${now:%Y-%m-%d}_${now:%H-%M-%S}
+  - _target_: pytorch_lightning.callbacks.EarlyStopping
+    monitor: "val/logP(s) (avg)"
+    mode: "max"
+    patience: 100
+
+constraints:
+  min_sentence_len: 1
+  max_sentence_len: 160
+  illegal_tokens: [
+    4137,
+    1950,
+    2031,
+    4218,
+  ]
